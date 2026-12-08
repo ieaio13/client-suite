@@ -1,15 +1,16 @@
 import { useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Building2, CreditCard, KeyRound, LoaderCircle, LogOut, Plus, ShieldCheck, Tag, Trash2, Upload, User, Users } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bot, Building2, Check, Copy, CreditCard, KeyRound, LoaderCircle, LogOut, Plus, ShieldCheck, Tag, Trash2, Upload, User, Users } from 'lucide-react';
 import { compressImage, putToSignedUrl, rpc } from '../lib/api.js';
 import { useData } from '../data.jsx';
 import { go } from '../lib/route.js';
-import { Avatar, Field, PasswordInput, useUi } from '../components/ui.jsx';
-import { COLORS, cx } from '../lib/util.js';
+import { Avatar, Field, PasswordInput, Seg, useUi } from '../components/ui.jsx';
+import { COLORS, cx, stamp } from '../lib/util.js';
 import PlanSettings from './Plan.jsx';
 
 export default function Settings({ tab }) {
   const { data } = useData();
   const tabs = [{ id: 'profile', label: 'Profile', icon: User }];
+  tabs.push({ id: 'ai', label: 'AI access', icon: Bot });
   if (data.isBilling) tabs.push({ id: 'tags', label: 'Tags', icon: Tag });
   if (data.isAdmin) tabs.push({ id: 'team', label: 'Team & workspace', icon: Users });
   if (data.isAdmin) tabs.push({ id: 'plan', label: 'Plan', icon: CreditCard });
@@ -23,6 +24,7 @@ export default function Settings({ tab }) {
         </nav>
         <div className="stack" style={{ gap: 16 }}>
           {current === 'profile' && <Profile />}
+          {current === 'ai' && <AiAccess />}
           {current === 'tags' && <Tags />}
           {current === 'team' && <Team />}
           {current === 'plan' && <PlanSettings />}
@@ -199,6 +201,142 @@ function Team() {
         </table>
       </div>
       <div><button type="button" className="btn btn-primary" onClick={save} disabled={busy}>Save team</button></div>
+    </Card>
+  </>);
+}
+
+/* ---------- AI access: personal keys for Claude, ChatGPT, Cursor… (MCP server at /mcp) ---------- */
+
+const AI_APPS = [
+  { value: 'claude', label: 'Claude' },
+  { value: 'claude-code', label: 'Claude Code' },
+  { value: 'chatgpt', label: 'ChatGPT' },
+  { value: 'other', label: 'Cursor & others' }
+];
+
+function CopyBox({ text, label }) {
+  const { toast } = useUi();
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); }
+    catch (e) { toast('Copy failed. Select the text and copy it manually.', 'error'); }
+  };
+  return (
+    <div className="copybox">
+      <pre className="copybox-text" aria-label={label}>{text}</pre>
+      <button type="button" className="btn btn-sm" onClick={copy}>{done ? <Check /> : <Copy />}{done ? 'Copied' : 'Copy'}</button>
+    </div>
+  );
+}
+
+function ConnectSteps({ app, base, secret }) {
+  const key = secret || '<your access key>';
+  const urlWithKey = base + '/mcp/' + key;
+  if (app === 'claude') {
+    return (<div className="stack" style={{ gap: 10 }}>
+      <ol className="steps">
+        <li>In Claude (claude.ai or the desktop app), open <b>Settings → Connectors</b>.</li>
+        <li>Click <b>Add custom connector</b>, name it <b>Flokey</b>, and paste this URL. Leave the advanced settings empty.</li>
+        <li>In a chat, turn Flokey on from the tools menu, then ask things like “What’s waiting on client review?”</li>
+      </ol>
+      <CopyBox text={urlWithKey} label="Connector URL" />
+      <p className="hint" style={{ margin: 0 }}>This URL contains your key, so treat it like a password.</p>
+    </div>);
+  }
+  if (app === 'claude-code') {
+    return (<div className="stack" style={{ gap: 10 }}>
+      <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>Run this once in your terminal:</p>
+      <CopyBox text={'claude mcp add --transport http flokey ' + base + '/mcp --header "Authorization: Bearer ' + key + '"'} label="Claude Code command" />
+    </div>);
+  }
+  if (app === 'chatgpt') {
+    return (<div className="stack" style={{ gap: 10 }}>
+      <ol className="steps">
+        <li>In ChatGPT, open <b>Settings → Apps &amp; Connectors → Advanced</b> and turn on <b>Developer mode</b>.</li>
+        <li>Click <b>Create</b>, name it <b>Flokey</b>, paste this URL, and choose <b>No authentication</b>.</li>
+      </ol>
+      <CopyBox text={urlWithKey} label="Connector URL" />
+      <p className="hint" style={{ margin: 0 }}>This URL contains your key, so treat it like a password.</p>
+    </div>);
+  }
+  const config = JSON.stringify({ mcpServers: { flokey: { url: base + '/mcp', headers: { Authorization: 'Bearer ' + key } } } }, null, 2);
+  return (<div className="stack" style={{ gap: 10 }}>
+    <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>For Cursor (<b>Settings → MCP → Add</b>), Windsurf, VS Code and most other tools, add this to their MCP settings:</p>
+    <CopyBox text={config} label="MCP settings" />
+    <p className="hint" style={{ margin: 0 }}>Server address: {base}/mcp · Header: Authorization: Bearer &lt;key&gt;</p>
+  </div>);
+}
+
+function AiAccess() {
+  const { data, patch } = useData();
+  const { toast, confirm } = useUi();
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState(null); // { key, secret } shown once
+  const [app, setApp] = useState('claude');
+  const keys = data.apiKeys || [];
+  const base = (data.webAppUrl || window.location.origin).replace(/\/+$/, '');
+
+  const create = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await rpc('createApiKey', { name: name || 'AI assistant' });
+      patch((x) => ({ ...x, apiKeys: (x.apiKeys || []).concat([r.key]) }));
+      setCreated(r);
+      setName('');
+    } catch (e2) { toast(e2.message, 'error'); }
+    finally { setBusy(false); }
+  };
+  const revoke = async (k) => {
+    if (!(await confirm({ title: 'Revoke "' + k.name + '"?', message: 'Any AI tool using this key stops working right away. This can’t be undone.', confirmLabel: 'Revoke key', danger: true }))) return;
+    try {
+      await rpc('revokeApiKey', { id: k.id });
+      patch((x) => ({ ...x, apiKeys: (x.apiKeys || []).filter((y) => y.id !== k.id) }));
+      if (created && created.key.id === k.id) setCreated(null);
+      toast('Key revoked', 'success');
+    } catch (e) { toast(e.message, 'error'); }
+  };
+
+  return (<>
+    <Card title="Connect AI tools" icon={Bot}
+      lead={'Let Claude, ChatGPT, Cursor and other AI tools read and update your workspace through Flokey’s MCP server. A key acts as you, with your role (' + data.user.role + '): it can see and change only what you can. Your AI asks before it deletes posts or emails invoices.'}>
+      <form className="stack" style={{ gap: 6 }} onSubmit={create}>
+        <label className="label" htmlFor="ai-key-name">Key name</label>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <input id="ai-key-name" className="input" style={{ flex: '1 1 220px' }} value={name} maxLength={60} placeholder="e.g. Claude on my laptop" onChange={(e) => setName(e.target.value)} />
+          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? <LoaderCircle className="spin" /> : <Plus />}Create key</button>
+        </div>
+        <span className="hint">So you can tell your keys apart later.</span>
+      </form>
+      {created && (
+        <div className="key-reveal">
+          <div className="row" style={{ gap: 8 }}><KeyRound size={16} /><b>Copy your key now. You won’t see it again.</b></div>
+          <CopyBox text={created.secret} label="Access key" />
+        </div>
+      )}
+    </Card>
+
+    <Card title="How to connect" icon={KeyRound}
+      lead={created ? 'Your new key is already filled in below.' : 'Create a key first; the steps below then include it.'}>
+      <Seg label="AI app" value={app} onChange={setApp} options={AI_APPS} />
+      <ConnectSteps app={app} base={base} secret={created ? created.secret : ''} />
+    </Card>
+
+    <Card title="Your keys" icon={ShieldCheck} lead={keys.length ? 'Revoke a key when you stop using that tool or if it may have been shared.' : 'You don’t have any keys yet.'}>
+      {keys.length > 0 && (
+        <div className="keylist">
+          {keys.map((k) => (
+            <div key={k.id} className="keyrow">
+              <div className="stack grow" style={{ gap: 2, minWidth: 0 }}>
+                <b className="truncate">{k.name}</b>
+                <span className="hint">{k.prefix}… · created {stamp(k.createdAt)} · {k.lastUsedAt ? 'last used ' + stamp(k.lastUsedAt) : 'never used'}</span>
+              </div>
+              <button type="button" className="btn btn-sm btn-danger-ghost" onClick={() => revoke(k)}><Trash2 />Revoke</button>
+            </div>
+          ))}
+        </div>
+      )}
     </Card>
   </>);
 }

@@ -22,6 +22,34 @@ Replaces the Google Apps Script + Google Sheet version. It runs as a Node.js app
 - `/app`: the React app (`public/app`, built from `web/`): team sign-in, workspace, and client portals (`/app?t=<token>`). If `public/app` is missing, the old `public/index.html` is served instead.
 - Old portal links (`/?t=<token>`) redirect to `/app?t=<token>`.
 
+## Update 8: MCP server for AI tools (run `supabase/008_api_keys.sql` once)
+
+Claude, ChatGPT, Cursor and other AI tools can read and update a workspace through the MCP server at **`/mcp`** (`lib/mcp.js`).
+
+- **Access keys:** each person creates their own in **Settings → AI access**. A key acts as that person, with their role:
+  - a Designer's AI can't see invoices;
+  - a guest's AI only sees their projects;
+  - every agency's data stays separate.
+- **Storage:** keys are stored only as a hash and shown once. They can be revoked any time, and Settings shows when each was last used.
+- **Where keys work:** only at `/mcp`. They're ignored by `/api/rpc`, can't create other keys, and can't change passwords or the team.
+- **Connecting:**
+  - **Bearer header**, for Claude Code, Cursor and similar tools: `Authorization: Bearer flk_…`.
+  - **URL-style key**, for tools that only take a URL (Claude and ChatGPT custom connectors): `POST /mcp/flk_…`.
+- **Transport:** Streamable HTTP in stateless JSON mode. There's no event stream and no OAuth, and `/.well-known/*` returns 404.
+- **19 tools:**
+
+  | Area | Tools |
+  |---|---|
+  | Overview | `get_overview` |
+  | Clients | `list_clients`, `create_client` |
+  | Posts | `list_posts`, `get_post`, `create_post`, `update_post`, `delete_post`, `add_comment` |
+  | Invoices | `list_invoices`, `create_invoice`, `set_invoice_status`, `send_invoice` |
+  | Projects and time | `list_projects`, `list_tasks`, `create_task`, `update_task`, `log_time` |
+  | Team | `list_team` |
+
+  Every tool goes through `dispatch()`, so permissions, plan limits and live updates match the app. Delete is marked destructive and sending an invoice is marked open-world, so AI clients ask before using them.
+- **No new npm packages:** the protocol is implemented in `lib/mcp.js`. It was tested with the official `@modelcontextprotocol/sdk` client: 56 checks, covering every tool, roles, agency separation, and revoked and invalid keys.
+
 ## Update 7: projects as their own workspaces (run `supabase/007_project_workspaces.sql` once)
 
 - **Tabs on every project:** Tasks (board, calendar or table), Content (the posts of the project's clients, as calendar, board or table), Clients, Invoices and People. Time appears when time tracking is on.

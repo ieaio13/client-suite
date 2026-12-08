@@ -17,6 +17,8 @@ const { dispatch } = await import('./lib/handlers.js');
 const { checkEmail } = await import('./lib/email.js');
 const { isValidTopic, subscribe } = await import('./lib/realtime.js');
 const { PLANS, TRIAL_DAYS } = await import('./lib/plans.js');
+const { handleMcpMessage } = await import('./lib/mcp.js');
+const { verifyApiKey } = await import('./lib/handlers.js');
 
 // The built React app (web/ → public/app). Falls back to the older single-file app.
 const APP_DIR = fileURLToPath(new URL('./public/app/', import.meta.url));
@@ -123,7 +125,8 @@ async function checkSupabase() {
       ['005_workspaces.sql', () => rawDb().from('team').select('workspace_id').limit(1)],
       ['005_workspaces.sql', () => rawDb().from('workspaces').select('id').limit(1)],
       ['006_projects_time.sql', () => rawDb().from('time_entries').select('id').limit(1)],
-      ['007_project_workspaces.sql', () => rawDb().from('project_members').select('email').limit(1)]
+      ['007_project_workspaces.sql', () => rawDb().from('project_members').select('email').limit(1)],
+      ['008_api_keys.sql', () => rawDb().from('api_keys').select('id').limit(1)]
     ];
     const missing = [];
     for (const [file, run] of needed) {
@@ -143,6 +146,57 @@ async function checkSupabase() {
     storageCheck = 'error: ' + describeError(e);
   }
   return { databaseCheck, databaseUpdates, storageCheck };
+}
+
+/* ---------- MCP server for AI tools (Claude, ChatGPT, Cursor…) ----------
+ * POST /mcp with "Authorization: Bearer <access key>", or POST /mcp/<access key> for apps
+ * that can only take a URL (e.g. Claude's custom connectors). Stateless: JSON in, JSON out.
+ */
+function mcpKey(req, path) {
+  const auth = String(req.headers.authorization || '');
+  const m = /^Bearer\s+(\S+)$/i.exec(auth);
+  if (m) return m[1];
+  return path.length > 5 ? decodeURIComponent(path.slice(5)) : '';
+}
+
+async function handleMcp(req, res, path) {
+  const json = (status, body, extra) => {
+    res.writeHead(status, { ...BASE_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...(extra || {}) });
+    res.end(body === undefined ? '' : JSON.stringify(body));
+  };
+  // This server only answers POSTs; there is no server-to-client event stream.
+  if (req.method !== 'POST') return json(405, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Method not allowed. Send JSON-RPC messages with POST.' } }, { Allow: 'POST' });
+
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) return json(413, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request too large.' } });
+    chunks.push(chunk);
+  }
+  let body;
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch (e) {
+    return json(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+  }
+
+  const key = mcpKey(req, path);
+  if (!(await verifyApiKey(key))) {
+    return json(401, { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Missing or invalid access key. Create one in Flokey → Settings → AI access.' } },
+      { 'WWW-Authenticate': 'Bearer realm="Flokey", error="invalid_token"' });
+  }
+
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const ctx = { apiKey: key, ip: fwd || (req.socket && req.socket.remoteAddress) || '' };
+  const messages = Array.isArray(body) ? body : [body];
+  const replies = [];
+  for (const m of messages) {
+    const r = await handleMcpMessage(m, ctx);
+    if (r) replies.push(r);
+  }
+  if (!replies.length) return json(202); // only notifications or responses
+  return json(200, Array.isArray(body) ? replies : replies[0]);
 }
 
 // Live updates over Server-Sent Events. The topic name is the secret.
@@ -189,6 +243,9 @@ http.createServer(async (req, res) => {
     const path = (req.url || '/').split('?')[0];
     if (path === '/api/rpc') return await handleRpc(req, res);
     if (path === '/api/events') return handleEvents(req, res);
+    if (path === '/mcp' || path.startsWith('/mcp/')) return await handleMcp(req, res, path);
+    // No OAuth here (AI tools connect with an access key), so discovery requests get a plain 404.
+    if (path.startsWith('/.well-known/')) return send(res, 404, 'text/plain', 'Not found');
     if (path === '/api/health') {
       return sendJson(res, 200, {
         ok: true,

@@ -367,3 +367,20 @@ create table if not exists invites (
 );
 create index if not exists invites_email_idx on invites(email);
 alter table invites enable row level security;
+
+-- ===== Update 8 (also available on its own as 008_api_keys.sql) =====
+
+-- A key acts as the team member who created it, with their role and permissions.
+-- Only a hash of the key is stored; the key itself is shown once when it's created.
+create table if not exists api_keys (
+  id           text primary key,
+  workspace_id text not null,
+  email        text not null,
+  name         text not null default '',
+  token_hash   text not null unique,
+  prefix       text not null default '',
+  created_at   text not null default '',
+  last_used_at text not null default ''
+);
+create index if not exists api_keys_email_idx on api_keys(workspace_id, email);
+alter table api_keys enable row level security;
