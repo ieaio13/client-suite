@@ -31,8 +31,14 @@ Object.assign(process.env, {
   SMTP_USER: 'noreply@preview.test',
   SMTP_PASS: 'preview',
   MAIL_FROM: 'Flokey <noreply@preview.test>',
-  PREVIEW_MODE: 'true'
+  PREVIEW_MODE: 'true',
+  SOCIAL_SECRET: 'preview-only-secret-not-for-production',
+  META_APP_ID: 'preview-app', META_APP_SECRET: 'preview',
+  YOUTUBE_CLIENT_ID: 'preview-client', YOUTUBE_CLIENT_SECRET: 'preview'
 });
+// Stand-in for Facebook, Instagram and YouTube: nothing is really posted.
+const { startMockSocial } = await import('./mock-social.mjs');
+process.env.SOCIAL_TEST_URL = (await startMockSocial(PORT + 2)).url;
 
 const { FILES } = await import(MOCK_DB);
 export const OUTBOX = [];

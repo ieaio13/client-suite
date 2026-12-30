@@ -5,7 +5,7 @@ export const FILES = {};
 export const BROADCASTS = [];
 let SEQ = 0;
 
-const PK = { project_members: ['project_id', 'email'], invites: ['token_hash'], team: ['email'], settings: ['workspace_id', 'key'], sessions: ['token_hash'], trusted_devices: ['token_hash'], login_attempts: ['key'] };
+const PK = { social_oauth_states: ['state_hash'], project_members: ['project_id', 'email'], invites: ['token_hash'], team: ['email'], settings: ['workspace_id', 'key'], sessions: ['token_hash'], trusted_devices: ['token_hash'], login_attempts: ['key'] };
 const pkCols = (t) => PK[t] || ['id'];
 const samePk = (t, a, b) => pkCols(t).every((c) => a[c] === b[c]);
 const rowsOf = (t) => (TABLES[t] = TABLES[t] || []);
@@ -38,7 +38,7 @@ function cascadeDelete(t, row) {
     del('tasks', (r) => r.project_id === row.id);
     del('time_entries', (r) => r.project_id === row.id);
   }
-  if (t === 'posts') del('comments', (r) => r.post_id === row.id);
+  if (t === 'posts') { del('comments', (r) => r.post_id === row.id); del('post_publications', (r) => r.post_id === row.id); }
   if (t === 'team') {
     del('sessions', (r) => r.email === row.email);
     del('trusted_devices', (r) => r.email === row.email);

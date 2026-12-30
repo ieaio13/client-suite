@@ -10,6 +10,7 @@ import Overview from './Overview.jsx';
 import { ParentPage, BrandPage } from './ClientPages.jsx';
 import Settings from './Settings.jsx';
 import { PlanBanner } from './Plan.jsx';
+import { SocialFinish } from './Social.jsx';
 import ProjectsPage from '../work/Projects.jsx';
 import ProjectPage from '../work/ProjectPage.jsx';
 import TimePage from '../work/TimePage.jsx';
@@ -31,7 +32,8 @@ export default function AgencyApp() {
   const client = route.page === 'client' ? data.clients.find((c) => c.id === route.id) : null;
   let content;
   const project = route.page === 'project' ? (data.projects || []).find((p) => p.id === route.id) : null;
-  if (route.page === 'settings') content = <Settings tab={route.id || 'profile'} />;
+  if (route.page === 'social') content = <SocialFinish state={route.id} code={route.sub} />;
+  else if (route.page === 'settings') content = <Settings tab={route.id || 'profile'} />;
   else if (route.page === 'projects') content = <ProjectsPage clientId={route.id} />;
   else if (project) content = <ProjectPage project={project} tab={route.sub} />;
   else if (route.page === 'time') content = <TimePage />;

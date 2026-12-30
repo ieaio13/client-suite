@@ -84,7 +84,7 @@ export async function rpc(action, payload, opts) {
 const COMPRESS_MAX_DIM = 2048;
 const COMPRESS_QUALITY = 0.85;
 const COMPRESS_MIN_BYTES = 300 * 1024;
-export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 function hasTransparency(ctx, w, h) {
   const data = ctx.getImageData(0, 0, w, h).data;
@@ -138,8 +138,24 @@ export async function uploadFile(file, { clientId, purpose } = {}) {
     throw new ApiError('"' + file.name + '": only ' + (purpose === 'comment' ? 'images' : 'images and videos') + ' are allowed.');
   }
   const ready = await compressImage(file);
-  if (ready.size > MAX_UPLOAD_BYTES) throw new ApiError('"' + file.name + '" is larger than 20 MB.');
+  if (ready.size > MAX_UPLOAD_BYTES) throw new ApiError('"' + file.name + '" is larger than 50 MB.');
   const res = await rpc('createUpload', { clientId, purpose, name: ready.name, mimeType: ready.type, size: ready.size });
   await putToSignedUrl(res.uploadUrl, ready);
   return { asset: res.asset, before: file.size, after: ready.size };
+}
+
+// Instagram only accepts JPG. Returns a JPG copy of an uploaded image (white behind transparency).
+export async function jpegCopy(asset, clientId) {
+  const blob = await fetch(asset.viewUrl).then((r) => { if (!r.ok) throw new ApiError('Could not read "' + asset.name + '".'); return r.blob(); });
+  const bmp = await createImageBitmap(blob);
+  const cv = document.createElement('canvas');
+  cv.width = bmp.width;
+  cv.height = bmp.height;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(bmp, 0, 0);
+  const out = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.92));
+  const res = await uploadFile(new File([out], asset.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }), { clientId });
+  return res.asset;
 }

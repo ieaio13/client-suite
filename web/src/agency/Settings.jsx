@@ -1,16 +1,18 @@
 import { useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Bot, Building2, Check, Copy, CreditCard, KeyRound, LoaderCircle, LogOut, Plus, ShieldCheck, Tag, Trash2, Upload, User, Users } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bot, Building2, Check, Copy, CreditCard, KeyRound, LoaderCircle, LogOut, Plus, Send, ShieldCheck, Tag, Trash2, Upload, User, Users } from 'lucide-react';
 import { compressImage, putToSignedUrl, rpc } from '../lib/api.js';
 import { useData } from '../data.jsx';
 import { go } from '../lib/route.js';
 import { Avatar, Field, PasswordInput, Seg, useUi } from '../components/ui.jsx';
 import { COLORS, cx, stamp } from '../lib/util.js';
 import PlanSettings from './Plan.jsx';
+import SocialSettings from './Social.jsx';
 
 export default function Settings({ tab }) {
   const { data } = useData();
   const tabs = [{ id: 'profile', label: 'Profile', icon: User }];
   tabs.push({ id: 'ai', label: 'AI access', icon: Bot });
+  if (data.isBilling && data.social && data.social.allowed) tabs.push({ id: 'social', label: 'Social accounts', icon: Send });
   if (data.isBilling) tabs.push({ id: 'tags', label: 'Tags', icon: Tag });
   if (data.isAdmin) tabs.push({ id: 'team', label: 'Team & workspace', icon: Users });
   if (data.isAdmin) tabs.push({ id: 'plan', label: 'Plan', icon: CreditCard });
@@ -25,6 +27,7 @@ export default function Settings({ tab }) {
         <div className="stack" style={{ gap: 16 }}>
           {current === 'profile' && <Profile />}
           {current === 'ai' && <AiAccess />}
+          {current === 'social' && <SocialSettings />}
           {current === 'tags' && <Tags />}
           {current === 'team' && <Team />}
           {current === 'plan' && <PlanSettings />}

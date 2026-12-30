@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CircleCheck, Info, MessageSquare, History, RotateCcw, Trash2, X } from 'lucide-react';
 import { rpc } from '../lib/api.js';
 import { useData, upsert, remove } from '../data.jsx';
@@ -7,6 +7,7 @@ import { LOCKED_FOR_CLIENTS, PLATFORMS, STATUSES, cx, stamp } from '../lib/util.
 import { buildColumns } from '../views/Board.jsx';
 import MediaSection from './MediaSection.jsx';
 import Comments from './Comments.jsx';
+import PublishPanel from './PublishPanel.jsx';
 
 function blankPost(clientId, date) {
   return { id: '', clientId, text: '', status: 'Draft', columnId: '', tags: [], platforms: [], date: date || '', time: '10:00',
@@ -19,6 +20,8 @@ export default function PostEditor({ post, newFor, onClose }) {
   const { toast, confirm } = useUi();
   const portal = data.mode === 'portal';
   const original = post || null;
+  // The latest saved copy: it changes while the editor is open when a post is scheduled or sent.
+  const current = original && (data.posts.find((p) => p.id === original.id) || original);
   const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(post || blankPost(newFor.clientId, newFor.date))));
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -26,6 +29,11 @@ export default function PostEditor({ post, newFor, onClose }) {
   const [preview, setPreview] = useState('');
   const [note, setNote] = useState('');
   const [deciding, setDeciding] = useState(false);
+
+  // Follow changes made elsewhere (e.g. the post just went out) unless there are unsaved edits.
+  useEffect(() => {
+    if (current && !dirty) setDraft(JSON.parse(JSON.stringify(current)));
+  }, [current && current.updatedAt, current && current.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const client = data.clients.find((c) => c.id === draft.clientId);
   const canEditPortal = portal && data.rootClient.access === 'edit' && (!original || !LOCKED_FOR_CLIENTS.includes(original.status));
@@ -206,6 +214,7 @@ export default function PostEditor({ post, newFor, onClose }) {
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addCustomTag(); } }} />}
             </Field>
           </div>
+          {original && !portal && !data.isGuest && data.social && <PublishPanel post={current} dirty={dirty} onSaved={(p) => { setDraft(JSON.parse(JSON.stringify(p))); setDirty(false); }} />}
           {original && (
             <div className="side-sec" style={{ borderBottom: 0, flex: 1 }}>
               {!portal && <Seg value={side} onChange={setSide} label="Discussion" options={[

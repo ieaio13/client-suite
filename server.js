@@ -18,7 +18,8 @@ const { checkEmail } = await import('./lib/email.js');
 const { isValidTopic, subscribe } = await import('./lib/realtime.js');
 const { PLANS, TRIAL_DAYS } = await import('./lib/plans.js');
 const { handleMcpMessage } = await import('./lib/mcp.js');
-const { verifyApiKey } = await import('./lib/handlers.js');
+const { verifyApiKey, checkCronKey, runDuePosts } = await import('./lib/handlers.js');
+const { socialConfig } = await import('./lib/social.js');
 
 // The built React app (web/ → public/app). Falls back to the older single-file app.
 const APP_DIR = fileURLToPath(new URL('./public/app/', import.meta.url));
@@ -126,7 +127,8 @@ async function checkSupabase() {
       ['005_workspaces.sql', () => rawDb().from('workspaces').select('id').limit(1)],
       ['006_projects_time.sql', () => rawDb().from('time_entries').select('id').limit(1)],
       ['007_project_workspaces.sql', () => rawDb().from('project_members').select('email').limit(1)],
-      ['008_api_keys.sql', () => rawDb().from('api_keys').select('id').limit(1)]
+      ['008_api_keys.sql', () => rawDb().from('api_keys').select('id').limit(1)],
+      ['009_social_posting.sql', () => rawDb().from('post_publications').select('id').limit(1)]
     ];
     const missing = [];
     for (const [file, run] of needed) {
@@ -230,6 +232,39 @@ async function sendAppFile(res, path) {
   }
 }
 
+/* ---------- Social posting ---------- */
+
+let lastRun = '';
+async function handleSocialRun(req, res) {
+  if (req.method !== 'POST' || !checkCronKey(req.headers['x-flokey-key'])) return send(res, 404, 'text/plain', 'Not found');
+  lastRun = new Date().toISOString();
+  try {
+    sendJson(res, 200, { ok: true, ...(await runDuePosts()) });
+  } catch (e) {
+    console.error('Social sender:', e.message);
+    sendJson(res, 200, { ok: false });
+  }
+}
+
+function socialHealth() {
+  const c = socialConfig();
+  if (!c.secret) return 'off (SOCIAL_SECRET not set)';
+  return { facebookInstagram: c.meta ? 'set up' : 'not set up', youtube: c.youtube ? 'set up' : 'not set up', lastCronRun: lastRun || 'none since the app started' };
+}
+
+// Facebook and Google send the browser back here. The code goes to the app after the # (so it
+// stays out of server logs), and the signed-in app finishes the connection.
+function handleSocialCallback(req, res) {
+  const p = new URL(req.url, 'http://x').searchParams;
+  const ok = p.get('code') && p.get('state');
+  const to = ok ? '/social/' + encodeURIComponent(p.get('state')) + '/' + encodeURIComponent(p.get('code')) : '/settings/social/cancelled';
+  res.writeHead(302, { ...BASE_HEADERS, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', Location: '/app#' + to });
+  res.end();
+}
+
+// While the app is awake it checks every minute; the cPanel cron job covers when it sleeps.
+setInterval(() => { runDuePosts().catch((e) => console.error('Social sender:', e.message)); }, 60000).unref();
+
 async function readAppHtml() {
   try {
     return await fs.readFile(APP_PATH);
@@ -246,6 +281,8 @@ http.createServer(async (req, res) => {
     if (path === '/mcp' || path.startsWith('/mcp/')) return await handleMcp(req, res, path);
     // No OAuth here (AI tools connect with an access key), so discovery requests get a plain 404.
     if (path.startsWith('/.well-known/')) return send(res, 404, 'text/plain', 'Not found');
+    if (path === '/api/social/run') return await handleSocialRun(req, res);
+    if (path === '/api/social/callback' && req.method === 'GET') return handleSocialCallback(req, res);
     if (path === '/api/health') {
       return sendJson(res, 200, {
         ok: true,
@@ -255,6 +292,7 @@ http.createServer(async (req, res) => {
         email: process.env.SMTP_HOST ? 'smtp' : (process.env.RESEND_API_KEY ? 'resend' : 'off'),
         emailCheck: await checkEmail(),
         loginCodes: String(process.env.DISABLE_LOGIN_CODES || '').toLowerCase() === 'true' ? 'off (DISABLE_LOGIN_CODES)' : 'on',
+        social: socialHealth(),
         appUrl: process.env.APP_URL || ''
       });
     }

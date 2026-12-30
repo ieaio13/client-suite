@@ -804,3 +804,6 @@ h1.page-title { font-size: 28px; font-weight: 700; letter-spacing: -0.028em; lin
 .key-reveal { display: grid; gap: 10px; padding: 12px 14px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--text); font-size: 13.5px; }
 .key-reveal svg { color: var(--accent-text); }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Social posting ---------- */
+.pub-row { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--fill); font-size: 13px; }

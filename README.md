@@ -50,6 +50,45 @@ Claude, ChatGPT, Cursor and other AI tools can read and update a workspace throu
   Every tool goes through `dispatch()`, so permissions, plan limits and live updates match the app. Delete is marked destructive and sending an invoice is marked open-world, so AI clients ask before using them.
 - **No new npm packages:** the protocol is implemented in `lib/mcp.js`. It was tested with the official `@modelcontextprotocol/sdk` client: 56 checks, covering every tool, roles, agency separation, and revoked and invalid keys.
 
+## Update 9: social posting (run `supabase/009_social_posting.sql` once)
+
+Approved posts can go out automatically to **Facebook Pages, Instagram and YouTube**, at the post's date and time or straight away. There is no fee: Flokey talks to each platform directly.
+
+- **Settings → Social accounts:** connect accounts, then choose the client each one belongs to (Admins and Account Managers).
+- **Publishing panel** in the post editor: tick accounts, then **Schedule** or **Post now**. Shows Waiting, Sending, Posted (with a link), Failed (with the reason and **Try again**) or On hold.
+- **Safety:** only Approved posts can be scheduled. If the copy or media changes afterwards, the post is put on hold until someone schedules it again. Moving the post to another day moves the send time. Clients and project guests can't publish.
+- **TikTok, LinkedIn and X** are posted by hand: the panel has the caption, the files and a link to the upload page. TikTok doesn't approve apps made for accounts you manage yourself, and X charges per post.
+- Files can be up to 50 MB (Supabase's free limit). Instagram images are turned into JPG automatically. Files added from a Google Drive link must be uploaded to Final design first.
+- A failed send emails the agency address from Settings.
+
+### Social posting setup
+
+Menu names at Meta and Google change now and then; look for the closest match.
+
+**1. Secret and scheduler**
+1. In cPanel → Setup Node.js App → Environment variables, add `SOCIAL_SECRET`: a long random text of at least 24 characters. Keep a copy. If it changes, every account has to be connected again.
+2. Save, restart, then open Flokey → Settings → Social accounts and copy the **Scheduler** command.
+3. cPanel → **Cron Jobs** → Common Settings: *Once Per Five Minutes* → paste the command → **Add New Cron Job**.
+
+**2. Facebook and Instagram**
+1. Each Instagram account must be a Business or Creator account linked to its Facebook Page, and you need full access to the Page.
+2. https://developers.facebook.com → **My Apps** → **Create app**. Choose the use cases for managing a Page and for managing Instagram messages and content, using Facebook Login.
+3. Make sure these permissions are added: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`, `business_management`.
+4. Facebook Login → Settings → **Valid OAuth Redirect URIs**: `https://app.arjunkarki1.com.np/api/social/callback`
+5. App settings → Basic: copy the App ID and App secret into cPanel as `META_APP_ID` and `META_APP_SECRET`. Restart. If Meta set the app up with *Facebook Login for Business*, also create a configuration with the permissions above and add its ID as `META_LOGIN_CONFIG_ID`.
+6. Switch the app to **Live**. While it is in Development mode, posts are only visible to people with a role on the app. Meta may ask for a privacy policy address first.
+
+This covers accounts you own or manage. For other agencies to connect theirs, Meta requires App Review and Business Verification; the Connect buttons stay hidden for them until `SOCIAL_FOR_ALL=true`.
+
+**3. YouTube**
+1. https://console.cloud.google.com → your project → APIs & Services → Library → enable **YouTube Data API v3**.
+2. OAuth consent screen: publish the app (**In production**). In Testing, Google ends the connection after 7 days.
+3. Credentials → OAuth client ID → Web application (the one used for Google sign-in works too) → **Authorised redirect URIs**: `https://app.arjunkarki1.com.np/api/social/callback`
+4. Copy the client ID and secret into cPanel as `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET`. Restart.
+5. When connecting, Google may warn that the app isn't verified. It is your own app: Advanced → continue.
+
+To test without posting anything: `node dev/social-test.mjs`, or `node dev/preview.mjs` for the screens.
+
 ## Update 7: projects as their own workspaces (run `supabase/007_project_workspaces.sql` once)
 
 - **Tabs on every project:** Tasks (board, calendar or table), Content (the posts of the project's clients, as calendar, board or table), Clients, Invoices and People. Time appears when time tracking is on.

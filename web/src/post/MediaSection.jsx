@@ -60,7 +60,7 @@ export default function MediaSection({ kind, items, onChange, editable, clientId
       </div>
       <div className="hint" style={{ marginTop: -4 }}>
         {isFinal ? 'The finished artwork, uploaded once the work is done. This is what the client approves.' : 'Brief, inspiration, logos or photos to work from.'}
-        {editable && ' Photos are compressed automatically (max 20 MB).'}
+        {editable && ' Photos are compressed automatically (max 50 MB per file, videos included).'}
       </div>
       {linkOpen && (
         <div className="row">
